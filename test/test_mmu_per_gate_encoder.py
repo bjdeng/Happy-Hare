@@ -206,6 +206,30 @@ class TestSharedPath(PerGateTestCase):
         self.assertFalse(self.mmu._shared_gate_path_occupied(SENSOR_ENCODER, 0))
 
 
+    def test_enough_clearance_past_the_wheel_lets_another_gate_preload(self):
+        from extras.mmu.mmu_constants import FILAMENT_POS_LOADED, GATE_AVAILABLE
+        self.hh.run_gcode('MMU_TEST_CONFIG GATE_HOMING_ENDSTOP=encoder GATE_PRELOAD_ENDSTOP=encoder')
+        self.unit.p.gate_post_encoder_clearance = 400    # gate_preload_homing_max 200 x 2 attempts
+        for gate in (0, 2):
+            self.hh.place_filament(gate)
+            self.mmu.gate_maps.set_gate_status(gate, GATE_AVAILABLE)
+        self.mmu.select_gate(0)
+        self.mmu.filament_pos = FILAMENT_POS_LOADED
+        at = len(self.hh.console)
+        self.hh.run_gcode('MMU_PRELOAD GATE=2')
+        self.assertTrue(any('loaded in gate 2' in l for l in self.hh.console[at:]), self.hh.console[at:])
+        self.assertEqual((self.mmu.gate_selected, self.mmu.filament_pos), (0, FILAMENT_POS_LOADED))
+
+    def test_clearance_never_frees_a_wheel_that_gates_share(self):
+        from extras.mmu.mmu_constants import SENSOR_ENCODER, FILAMENT_POS_LOADED
+        hh = per_gate_session(names=['g0'], pins=DIGITAL_PINS[:1])
+        self.addCleanup(hh.close)
+        hh.mmu.mmu_unit(0).p.gate_post_encoder_clearance = 400
+        hh.run_gcode('MMU_SELECT GATE=0')
+        hh.mmu.filament_pos = FILAMENT_POS_LOADED
+        self.assertTrue(hh.mmu._shared_gate_path_occupied(SENSOR_ENCODER, 1))
+
+
 class TestConfig(unittest.TestCase):
 
     def test_one_shared_name_still_means_every_gate(self):
